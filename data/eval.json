@@ -1,0 +1,502 @@
+{
+ "threshold": 0.75,
+ "labelled_sample": {
+  "apps": 20,
+  "fields": 199,
+  "labeller": "AI assistant from live vendor docs; 5 labels audited by a person"
+ },
+ "accuracy": {
+  "overall": {
+   "k": 183,
+   "n": 199,
+   "rate": 0.9196,
+   "ci95": [
+    0.873,
+    0.95
+   ]
+  },
+  "per_field": {
+   "one_liner": {
+    "k": 20,
+    "n": 20,
+    "rate": 1.0,
+    "ci95": [
+     0.839,
+     1.0
+    ]
+   },
+   "auth_methods": {
+    "k": 20,
+    "n": 20,
+    "rate": 1.0,
+    "ci95": [
+     0.839,
+     1.0
+    ]
+   },
+   "access_tier": {
+    "k": 18,
+    "n": 20,
+    "rate": 0.9,
+    "ci95": [
+     0.699,
+     0.972
+    ]
+   },
+   "delivery": {
+    "k": 20,
+    "n": 20,
+    "rate": 1.0,
+    "ci95": [
+     0.839,
+     1.0
+    ]
+   },
+   "api_styles": {
+    "k": 19,
+    "n": 20,
+    "rate": 0.95,
+    "ci95": [
+     0.764,
+     0.991
+    ]
+   },
+   "api_breadth": {
+    "k": 18,
+    "n": 19,
+    "rate": 0.9474,
+    "ci95": [
+     0.754,
+     0.991
+    ]
+   },
+   "openapi_spec": {
+    "k": 13,
+    "n": 20,
+    "rate": 0.65,
+    "ci95": [
+     0.433,
+     0.819
+    ]
+   },
+   "official_mcp": {
+    "k": 17,
+    "n": 20,
+    "rate": 0.85,
+    "ci95": [
+     0.64,
+     0.948
+    ]
+   },
+   "buildability": {
+    "k": 19,
+    "n": 20,
+    "rate": 0.95,
+    "ci95": [
+     0.764,
+     0.991
+    ]
+   },
+   "main_blocker": {
+    "k": 19,
+    "n": 20,
+    "rate": 0.95,
+    "ci95": [
+     0.764,
+     0.991
+    ]
+   }
+  }
+ },
+ "grounding": {
+  "current": {
+   "claims_with_evidence": 902,
+   "k": 886,
+   "n": 902,
+   "rate": 0.9823,
+   "ci95": [
+    0.971,
+    0.989
+   ]
+  },
+  "pass1": {
+   "claims_with_evidence": 894,
+   "k": 771,
+   "n": 894,
+   "rate": 0.8624,
+   "ci95": [
+    0.838,
+    0.883
+   ]
+  }
+ },
+ "review": {
+  "claims": 1000,
+  "routed_to_review": {
+   "k": 106,
+   "n": 1000,
+   "rate": 0.106,
+   "ci95": [
+    0.088,
+    0.127
+   ]
+  },
+  "still_pending": 106,
+  "routed_by_field": {
+   "openapi_spec": 66,
+   "official_mcp": 17,
+   "api_breadth": 7,
+   "auth_methods": 5,
+   "api_styles": 3,
+   "main_blocker": 3,
+   "buildability": 2,
+   "access_tier": 2,
+   "delivery": 1
+  },
+  "reviewer_override": {
+   "k": 0,
+   "n": 0,
+   "rate": null,
+   "ci95": null,
+   "edited": 0,
+   "rejected": 0,
+   "approved": 0
+  }
+ },
+ "calibration": {
+  "n": 199,
+  "bins": [
+   {
+    "range": [
+     0.0,
+     0.5
+    ],
+    "n": 15,
+    "mean_score": 0.431,
+    "k": 6,
+    "rate": 0.4,
+    "ci95": [
+     0.198,
+     0.643
+    ]
+   },
+   {
+    "range": [
+     0.5,
+     0.75
+    ],
+    "n": 8,
+    "mean_score": 0.73,
+    "k": 6,
+    "rate": 0.75,
+    "ci95": [
+     0.409,
+     0.929
+    ]
+   },
+   {
+    "range": [
+     0.75,
+     0.9
+    ],
+    "n": 26,
+    "mean_score": 0.803,
+    "k": 23,
+    "rate": 0.8846,
+    "ci95": [
+     0.71,
+     0.96
+    ]
+   },
+   {
+    "range": [
+     0.9,
+     1.0
+    ],
+    "n": 150,
+    "mean_score": 0.986,
+    "k": 148,
+    "rate": 0.9867,
+    "ci95": [
+     0.953,
+     0.996
+    ]
+   }
+  ],
+  "ece": 0.014,
+  "brier": 0.055,
+  "auroc": 0.856,
+  "note": "score is a ranking signal, not a fitted probability; ECE/Brier show how far it is from one"
+ },
+ "routing": {
+  "score_below_threshold": {
+   "reviewed_share": {
+    "k": 23,
+    "n": 199,
+    "rate": 0.1156,
+    "ci95": [
+     0.078,
+     0.167
+    ]
+   },
+   "errors_caught": {
+    "k": 11,
+    "n": 16,
+    "rate": 0.6875,
+    "ci95": [
+     0.444,
+     0.858
+    ]
+   },
+   "routed_that_were_wrong": {
+    "k": 11,
+    "n": 23,
+    "rate": 0.4783,
+    "ci95": [
+     0.292,
+     0.67
+    ]
+   },
+   "accuracy_if_auto_accepted": {
+    "k": 171,
+    "n": 176,
+    "rate": 0.9716,
+    "ci95": [
+     0.935,
+     0.988
+    ]
+   }
+  },
+  "model_label_low": {
+   "reviewed_share": {
+    "k": 18,
+    "n": 199,
+    "rate": 0.0905,
+    "ci95": [
+     0.058,
+     0.138
+    ]
+   },
+   "errors_caught": {
+    "k": 10,
+    "n": 16,
+    "rate": 0.625,
+    "ci95": [
+     0.386,
+     0.815
+    ]
+   },
+   "routed_that_were_wrong": {
+    "k": 10,
+    "n": 18,
+    "rate": 0.5556,
+    "ci95": [
+     0.337,
+     0.754
+    ]
+   },
+   "accuracy_if_auto_accepted": {
+    "k": 175,
+    "n": 181,
+    "rate": 0.9669,
+    "ci95": [
+     0.93,
+     0.985
+    ]
+   }
+  },
+  "no_routing": {
+   "reviewed_share": {
+    "k": 0,
+    "n": 199,
+    "rate": 0.0,
+    "ci95": [
+     0.0,
+     0.019
+    ]
+   },
+   "errors_caught": {
+    "k": 0,
+    "n": 16,
+    "rate": 0.0,
+    "ci95": [
+     0.0,
+     0.194
+    ]
+   },
+   "routed_that_were_wrong": {
+    "k": 0,
+    "n": 0,
+    "rate": null,
+    "ci95": null
+   },
+   "accuracy_if_auto_accepted": {
+    "k": 183,
+    "n": 199,
+    "rate": 0.9196,
+    "ci95": [
+     0.873,
+     0.95
+    ]
+   }
+  }
+ },
+ "signals": {
+  "agreement": {
+   "full": {
+    "k": 30,
+    "n": 35,
+    "rate": 0.8571,
+    "ci95": [
+     0.706,
+     0.937
+    ]
+   },
+   "below_full": {
+    "k": 24,
+    "n": 25,
+    "rate": 0.96,
+    "ci95": [
+     0.805,
+     0.993
+    ]
+   }
+  },
+  "grounded": {
+   "full": {
+    "k": 174,
+    "n": 179,
+    "rate": 0.9721,
+    "ci95": [
+     0.936,
+     0.988
+    ]
+   },
+   "below_full": {
+    "k": 5,
+    "n": 5,
+    "rate": 1.0,
+    "ci95": [
+     0.566,
+     1.0
+    ]
+   }
+  },
+  "model": {
+   "full": {
+    "k": 148,
+    "n": 151,
+    "rate": 0.9801,
+    "ci95": [
+     0.943,
+     0.993
+    ]
+   },
+   "below_full": {
+    "k": 35,
+    "n": 48,
+    "rate": 0.7292,
+    "ci95": [
+     0.59,
+     0.834
+    ]
+   }
+  },
+  "registry": {
+   "full": {
+    "k": 6,
+    "n": 6,
+    "rate": 1.0,
+    "ci95": [
+     0.61,
+     1.0
+    ]
+   },
+   "below_full": {
+    "k": 9,
+    "n": 9,
+    "rate": 1.0,
+    "ci95": [
+     0.701,
+     1.0
+    ]
+   }
+  },
+  "rules": {
+   "full": {
+    "k": 183,
+    "n": 199,
+    "rate": 0.9196,
+    "ci95": [
+     0.873,
+     0.95
+    ]
+   },
+   "below_full": {
+    "k": 0,
+    "n": 0,
+    "rate": null,
+    "ci95": null
+   }
+  },
+  "source": {
+   "full": {
+    "k": 172,
+    "n": 177,
+    "rate": 0.9718,
+    "ci95": [
+     0.936,
+     0.988
+    ]
+   },
+   "below_full": {
+    "k": 8,
+    "n": 18,
+    "rate": 0.4444,
+    "ci95": [
+     0.246,
+     0.663
+    ]
+   }
+  },
+  "support": {
+   "full": {
+    "k": 53,
+    "n": 54,
+    "rate": 0.9815,
+    "ci95": [
+     0.902,
+     0.997
+    ]
+   },
+   "below_full": {
+    "k": 8,
+    "n": 10,
+    "rate": 0.8,
+    "ci95": [
+     0.49,
+     0.943
+    ]
+   }
+  }
+ },
+ "latency": {
+  "runs": 100,
+  "median_s": 44.8,
+  "p90_s": 60.9,
+  "total_s": 4722.2
+ },
+ "usage": {
+  "runs_with_usage": 0,
+  "prompt_tokens": 0,
+  "completion_tokens": 0,
+  "tokens_per_run": null
+ },
+ "caveats": [
+  "Accuracy is measured on the hand-labelled sample only (20 apps), so intervals are wide.",
+  "The repair step that produced the current answers was refined after seeing this sample; its accuracy is optimistic.",
+  "Calibration uses the same sample; confidence weights were fixed beforehand and not tuned on it.",
+  "Reviewer override rate is empty until a human reviews claims.",
+  "Latency covers the research stage; token use is recorded for live runs only."
+ ]
+}
