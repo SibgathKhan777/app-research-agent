@@ -54,6 +54,81 @@ python -m pytest
 
 **Run one app from GitHub:** Actions, `research-one`, Run workflow, enter `Name|domain.com`. Add `COMPOSIO_API_KEY`, `TAVILY_API_KEY` and `GROQ_API_KEY` as repository secrets. The workflow uses the Groq backend (a local client login is not available in Actions), so its answers can differ from pass 1.
 
+## Backend (API + database)
+
+A FastAPI service over PostgreSQL stores every run, claim, evidence quote and human review, so results can be searched, filtered and corrected instead of living in JSON files.
+
+```bash
+docker compose up -d db
+export DATABASE_URL=postgresql://postgres:pw@localhost:5432/ara
+alembic upgrade head
+python -m backend.importer          # loads the 100 apps (pass 1 kept as history, pass 2 is current)
+uvicorn backend.main:app --reload   # interactive docs at /docs
+```
+
+| endpoint | purpose |
+|---|---|
+| `GET /apps?q=&category=&buildability=&needs_review=` | search and filter apps |
+| `GET /apps/{slug}` | all current claims with evidence quotes and review history |
+| `POST /research` `{name, domain}` | start a live research run in the background; poll `GET /runs/{id}` |
+| `GET /review/queue`, `POST /claims/{id}/review` | list claims awaiting a human; approve, edit (validated against the schema) or reject |
+
+Each run keeps its own claims, so pass 1, the repaired pass and live re-runs can be compared. Set `API_KEY` on any public deployment: it guards the two write paths.
+
+## Reliability: confidence, routing, review
+
+`POST /research` runs the full chain: **extract -> check (grounding, consistency rules, support, MCP registry) -> repair flagged fields once -> second-model cross-check -> score -> route** (`verification/engine.py`).
+
+Every claim gets a 0-1 confidence score (`verification/confidence.py`), stored with its per-signal breakdown so a reviewer sees why:
+
+| signal | weight | meaning |
+|---|---|---|
+| grounded | .35 | the quote occurs verbatim on the page it cites |
+| agreement | .20 | a second model reading the same pages gives the same value |
+| rules | .15 | the record does not contradict itself |
+| support / source / registry | .10 each | the quote mentions the claim; evidence is on the vendor's domain; MCP claims match the official registry |
+| model | .10 | the extractor's own stated confidence |
+
+Weights are fixed in advance, not fitted to the labelled sample. A signal that could not be computed is dropped and the rest re-normalised. Hard caps keep a good average from hiding a failure: an ungrounded quote, a rule violation, a registry conflict or "unknown" can never score above the review threshold. Claims below `REVIEW_THRESHOLD` (default 0.75) go to `/review/queue`; the rest are stored as they are.
+
+On the existing 100-app results this routes 106 of 1000 claims to review (66 of them are `openapi_spec` answered "unknown"). Page texts are not in the repo, so for these imported results grounding comes from the recorded outcome of the verification loops, and the second-model signal exists only for the 20 labelled apps. Whether a high score really means "right" is measured against the hand labels in the evaluation phase, not assumed here.
+
+LLM calls: values are normalised and validated against the schema (a value outside it becomes `unknown` with a `schema_invalid` flag, never stored), the extractor falls back through `FALLBACK_MODELS` when a model's quota is spent, and each run records the prompt hash, model, threshold and the verification log (`GET /runs/{id}`).
+
+## Dashboard (React + Tailwind)
+
+`frontend/` is a Vite + React + TypeScript app over the API: search apps and filter by category, buildability or "needs review"; open an app to see every answer with its source quote and link, confidence score (hover for the per-signal breakdown and why it was capped), verification status and whether the quote was found on the page; work through the review queue (lowest confidence first) with approve, edit (a field-specific editor limited to allowed values) or reject; start research on a new app; and read the evaluation page. Reviews and research need the API key (Settings, stored in the browser only).
+
+```bash
+cd frontend && npm install && cp .env.example .env   # VITE_API_URL points at the backend
+npm run dev        # http://localhost:5173 (backend: uvicorn backend.main:app, CORS_ORIGINS must include it)
+npm test && npm run build
+```
+
+## Evaluation
+
+`GET /metrics` (or `python -m evaluation.report`, which needs no running services and writes `data/eval.json`) computes everything from the hand labels and the database, with counts and 95% intervals next to every rate:
+
+- **Accuracy** overall and per field against the 199 hand labels (the current answers, so a reviewer's correction moves it).
+- **Grounding rate**: quotes found on the cited page, now vs pass 1.
+- **Review load and reviewer override rate**: how much goes to a human, and how often the human disagrees (empty until someone reviews).
+- **Calibration**: accuracy by score band, ECE, Brier, AUROC.
+- **Routing quality**: errors caught and accuracy of what is auto-accepted, for the computed score vs the model's own confidence label vs no routing.
+- **Per-signal accuracy**: whether each signal earns its weight. **Latency** per app and **token use** for live runs.
+
+What the current data says (hand-labelled sample, 20 apps, 199 fields):
+
+| | |
+|---|---|
+| accuracy | 92.0% (183/199, 95% CI 87-95%) |
+| quotes grounded | 98.2% now, 86.2% in pass 1 |
+| routed to review | 10.6% of claims |
+| score ranks right above wrong | AUROC 0.86; accuracy 40% below 0.5, 99% above 0.9 |
+| review at threshold 0.75 | 23 of 199 labelled claims reviewed, 11 of 16 errors caught; auto-accepted accuracy 97.2% |
+| model's own "low" label as the router | 18 reviewed, 10 of 16 caught, auto-accepted 96.7% |
+
+Read these with the limits in mind. The computed score beats the model's own label by one extra error caught, which a sample this size cannot distinguish from chance. Two signals did not predict correctness here: second-model agreement (the cross-check only ran on 6 of the 20 labelled apps, and the 25 fields it disagreed on were 96% correct) and grounding (the 5 labelled claims whose quote was not found were all right). Both are tiny samples and the weights were not changed in response; whether to keep them is a decision for a larger labelled set. The labels were written by an AI assistant (5 audited by a person), and the repair step behind the current answers was refined after seeing this sample, so accuracy is optimistic. The 100-app batch ran before token use was recorded, so cost per app is reported for live runs only.
+
 ## Where a human was needed
 
 API keys; the schema and the definition of "buildable"; reading sites that block bots or render docs only in a browser; hand-labelling the 20-app sample (done by the AI assistant against live docs); and the audit of 5 labels (done by a person).
