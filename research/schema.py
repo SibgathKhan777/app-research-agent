@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 AuthMethod = Literal["oauth2", "api_key", "basic", "bearer_token", "jwt", "session_login", "none", "other"]
 AccessTier = Literal[
@@ -89,3 +89,50 @@ class AppRecord(BaseModel):
     needs_human: bool = False
     pass_name: str = "pass1"
     sources: list[str] = Field(default_factory=list)  # every URL the agent read
+
+
+# ---------- value validation ----------
+# One strict type per field. The extractor, the repair loop and the reviewer's edit form all validate
+# against this, so a value outside the schema cannot reach the database.
+_Tri = Literal[True, False, "unknown"]
+FIELD_TYPES: dict[str, TypeAdapter] = {
+    "one_liner": TypeAdapter(str),
+    "auth_methods": TypeAdapter(list[AuthMethod]),
+    "access_tier": TypeAdapter(AccessTier),
+    "delivery": TypeAdapter(Delivery),
+    "api_styles": TypeAdapter(list[ApiStyle]),
+    "api_breadth": TypeAdapter(Breadth),
+    "openapi_spec": TypeAdapter(_Tri),
+    "official_mcp": TypeAdapter(_Tri),
+    "buildability": TypeAdapter(Buildability),
+    "main_blocker": TypeAdapter(Blocker),
+}
+_LIST_FIELDS = {"auth_methods", "api_styles"}
+_BOOL_FIELDS = {"openapi_spec", "official_mcp"}
+
+
+def _norm_token(x):
+    return str(x).strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def coerce_value(field: str, v):
+    """Normalise a model's raw value, then validate it. Returns (value, ok).
+
+    Cheap slips (case, spaces, "true" as a string, a bare string where a list is expected) are fixed.
+    Anything else outside the schema becomes "unknown" with ok=False, so the caller can flag it.
+    """
+    if v is None or (isinstance(v, str) and v.strip().lower() in ("", "unknown", "null", "none_found")):
+        return "unknown", True
+    if field == "one_liner":
+        return (str(v).strip(), True) if str(v).strip() else ("unknown", True)
+    if field in _BOOL_FIELDS:
+        t = _norm_token(v)
+        v = {"true": True, "yes": True, "false": False, "no": False}.get(t, v if isinstance(v, bool) else t)
+    elif field in _LIST_FIELDS:
+        v = [_norm_token(x) for x in (v if isinstance(v, list) else [v])]
+    else:
+        v = _norm_token(v)
+    try:
+        return FIELD_TYPES[field].validate_python(v), True
+    except ValidationError:
+        return "unknown", False

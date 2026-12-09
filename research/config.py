@@ -27,6 +27,8 @@ COMPOSIO_USER_ID = os.getenv("COMPOSIO_USER_ID", "app-research-agent")
 MODEL_ROTATION = [m.strip() for m in os.getenv("MODEL_ROTATION", "openai/gpt-oss-120b").split(",") if m.strip()]
 LLM_CLI = os.getenv("LLM_CLI", "")
 LLM_CLI_STRIP_ENV = [x.strip() for x in os.getenv("LLM_CLI_STRIP_ENV", "").split(",")]
+# Tried in order when the extraction model is out of quota or keeps failing (comma list of Groq ids / cli:<name>)
+FALLBACK_MODELS = [m.strip() for m in os.getenv("FALLBACK_MODELS", "").split(",") if m.strip()]
 BLOCK_SIZE = int(os.getenv("BLOCK_SIZE", "20"))
 
 

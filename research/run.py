@@ -12,7 +12,7 @@ from .discover import discover
 from .extract import QuotaExhausted, extract
 
 
-def research_app(app: dict, model: str | None = None, verbose: bool = True) -> dict:
+def research_app(app: dict, model: str | None = None, verbose: bool = True, return_pages: bool = False):
     t0 = time.time()
     model = model or config.model_for(app["n"])
     pages = discover(app)
@@ -27,7 +27,7 @@ def research_app(app: dict, model: str | None = None, verbose: bool = True) -> d
     if verbose:
         print(f"[{app['n']:>3}] {app['name']:<28} pages={len(pages):<2} auth={rec['auth_methods']['value']} "
               f"tier={rec['access_tier']['value']} build={rec['buildability']['value']} [{rec['extract_model'].split('/')[-1]}] ({rec['_trace']['seconds']}s)", flush=True)
-    return rec
+    return (rec, pages) if return_pages else rec
 
 
 def main():

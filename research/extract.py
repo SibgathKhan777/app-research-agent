@@ -1,15 +1,17 @@
 """Stage 3: LLM extraction over retrieved chunks. Every field must cite a source id + a verbatim quote."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
 import time
 
 from rank_bm25 import BM25Okapi
 
 from . import config
 from .discover import chunk
-from .schema import FIELDS
+from .schema import FIELDS, coerce_value
 
 TOPICS = {
     "overview": "what is product platform helps teams software",
@@ -177,6 +179,9 @@ def llm_json(system: str, user: str, model: str) -> dict:
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             )
             out = json.loads(r.choices[0].message.content)
+            u = getattr(r, "usage", None)
+            if u is not None:  # kept in the cache entry, so a cache hit reports the tokens the original call used
+                out["_usage"] = {"prompt": u.prompt_tokens, "completion": u.completion_tokens}
             return config.cache_put("llm", k, out)
         except Exception as e:
             msg = str(e)
@@ -201,7 +206,11 @@ def to_record(app: dict, raw: dict, srcmap: dict, pages: list[dict], pass_name: 
             v = {"value": v}
         url = srcmap.get(str(v.get("source") or "").strip("[]"))
         ev = [{"url": url, "quote": v.get("quote") or ""}] if url and v.get("quote") else []
-        rec[f] = {"value": v.get("value", "unknown"), "evidence": ev, "confidence": v.get("confidence", "low"), "flags": []}
+        value, ok = coerce_value(f, v.get("value", "unknown"))
+        rec[f] = {"value": value, "evidence": ev, "confidence": v.get("confidence", "low") if ok else "low",
+                  "flags": [] if ok else ["schema_invalid"]}
+        if not ok:  # keep what the model said for the audit trail, but never as the stored value
+            rec[f]["raw_value"] = v.get("value")
     d = raw.get("docs_url")
     rec["docs_url"] = d.get("value") if isinstance(d, dict) else d
     n = raw.get("notes")
@@ -211,12 +220,39 @@ def to_record(app: dict, raw: dict, srcmap: dict, pages: list[dict], pass_name: 
     return rec
 
 
+PROMPT_VERSION = hashlib.sha256(SYSTEM.encode()).hexdigest()[:10]  # changes whenever the extraction prompt does
+
+
+def llm_json_with_fallback(system: str, user: str, models: list[str]) -> dict:
+    """Try each model in turn; a spent quota or exhausted retries moves on to the next one."""
+    errors = []
+    for m in models:
+        try:
+            out = llm_json(system, user, m)
+        except (QuotaExhausted, RuntimeError, subprocess.TimeoutExpired) as e:
+            errors.append(f"{m}: {e}")
+            continue
+        out = dict(out)
+        out.setdefault("_model_used", m)
+        if errors:
+            out["_fallback_from"] = errors
+        return out
+    if len(models) == 1 and errors and "quota" in errors[0].lower():
+        raise QuotaExhausted(errors[0])
+    raise RuntimeError("all models failed: " + " | ".join(errors))
+
+
 def extract(app: dict, pages: list[dict], model: str | None = None, pass_name: str = "pass1") -> dict:
     model = model or config.EXTRACT_MODEL
+    models = [model] + [m for m in config.FALLBACK_MODELS if m != model]
     ctx, srcmap = select_context(pages)
     user = f"APP: {app['name']} (category: {app['category']}; hint: {app['hint']} {app.get('note','')})\n\nSOURCES\n{ctx or '(no sources found)'}"
-    raw = llm_json(SYSTEM, user, model)
+    raw = llm_json_with_fallback(SYSTEM, user, models)
     rec = to_record(app, raw, srcmap, pages, pass_name)
     rec["extract_model"] = raw.get("_model_used", model)
+    rec["prompt_version"] = PROMPT_VERSION
+    rec["usage"] = raw.get("_usage")
+    if raw.get("_fallback_from"):
+        rec["fallback_from"] = raw["_fallback_from"]
     rec["_srcmap"] = srcmap
     return rec

@@ -13,3 +13,4 @@ data/pass1_offblock.jsonl
 data/pilot_v0.jsonl
 data/pass1.jsonl
 data/custom_*.jsonl
+local.db
