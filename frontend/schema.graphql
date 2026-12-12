@@ -1,0 +1,284 @@
+type BulkReviewResult {
+  updated: [Claim!]!
+  errors: [String!]!
+}
+
+type CategoryCount {
+  category: String!
+  apps: Int!
+}
+
+type Claim {
+  id: Int!
+  field: String!
+  value: JSON
+  confidenceLabel: String!
+  confidenceScore: Float
+  scoreParts: JSON
+  scoreCaps: [String!]!
+  grounded: Boolean
+  verificationStatus: String!
+  flags: [String!]!
+  reviewStatus: String!
+  evidence: [Evidence!]!
+  reviews: [Review!]!
+
+  """
+  why not to take it at face value: failed_grounding, unsupported, second_model_disagrees, contradicts_other_field, conflicts_with_registry
+  """
+  issues: [String!]!
+}
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type Evidence {
+  url: String!
+  quote: String!
+}
+
+input EvidenceFilterInput {
+  q: String = null
+  app: String = null
+  field: String = null
+  grounded: String = null
+  official: Boolean = null
+  issue: String = null
+  reviewStatus: String = null
+}
+
+type EvidenceItem {
+  id: Int!
+  url: String!
+  host: String!
+  quote: String!
+  official: Boolean
+  appSlug: String!
+  appName: String!
+  claimId: Int!
+  field: String!
+  value: JSON
+  confidenceScore: Float
+  grounded: Boolean
+  verificationStatus: String!
+  reviewStatus: String!
+  scoreParts: JSON
+  scoreCaps: [String!]!
+  flags: [String!]!
+  issues: [String!]!
+}
+
+type EvidencePage {
+  total: Int!
+  limit: Int!
+  offset: Int!
+  items: [EvidenceItem!]!
+}
+
+type Integration {
+  slug: String!
+  name: String!
+  category: String!
+  hint: String!
+  docsUrl: String
+  domains: [String!]!
+  inComposio: Boolean
+  composioToolkits: [String!]!
+  oneLiner: String
+  authMethods: [String!]!
+  accessTier: String
+  delivery: String
+  apiStyles: [String!]!
+  apiBreadth: String
+  openapiSpec: String!
+  officialMcp: String!
+  buildability: String
+  mainBlocker: String
+  minConfidence: Float
+  meanConfidence: Float
+  pendingReviews: Int!
+  flaggedClaims: Int!
+  evidenceCount: Int!
+  mcpOfficial: Int!
+  mcpCommunity: Int!
+  updatedAt: DateTime
+
+  """Current claims in schema order, with evidence and review history"""
+  claims: [Claim!]!
+  mcpServers: [McpServer!]!
+  runs(limit: Int! = 20): [Run!]!
+}
+
+input IntegrationFilterInput {
+  q: String = null
+  category: String = null
+  buildability: String = null
+  accessTier: String = null
+  authMethod: String = null
+  apiStyle: String = null
+  officialMcp: String = null
+  openapiSpec: String = null
+  inComposio: Boolean = null
+  needsReview: Boolean = null
+  mcp: String = null
+}
+
+type IntegrationPage {
+  total: Int!
+  limit: Int!
+  offset: Int!
+  items: [Integration!]!
+}
+
+enum IntegrationSort {
+  NAME
+  CATEGORY
+  BUILDABILITY
+  ACCESS_TIER
+  MIN_CONFIDENCE
+  PENDING_REVIEWS
+  MCP_OFFICIAL
+  MCP_COMMUNITY
+  EVIDENCE
+  UPDATED_AT
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+"""An MCP registry entry. Discovery only: never installed or executed."""
+type McpServer {
+  id: Int!
+  name: String!
+
+  """
+  official: registry namespace/host/org belongs to the vendor; community: anyone else
+  """
+  kind: String!
+  namespace: String!
+  repository: String
+  endpoints: [String!]!
+  source: String!
+  appSlug: String
+  appName: String
+  category: String
+  agentSaysOfficialMcp: String
+  verification: String
+}
+
+type McpServerPage {
+  total: Int!
+  limit: Int!
+  offset: Int!
+  items: [McpServer!]!
+}
+
+type Mutation {
+  """Approve, edit (validated against the schema) or reject one claim"""
+  reviewClaim(claimId: Int!, input: ReviewInput!): Claim!
+
+  """
+  Approve or reject many claims; each is recorded as its own review action
+  """
+  reviewClaims(claimIds: [Int!]!, action: ReviewActionKind!, reviewer: String! = "", note: String! = ""): BulkReviewResult!
+
+  """Queue a live research run; follow it at /runs/{id}/stream"""
+  startResearch(name: String!, domain: String!): Run!
+}
+
+type Query {
+  integrations(filter: IntegrationFilterInput = null, sort: IntegrationSort! = NAME, desc: Boolean! = false, limit: Int! = 50, offset: Int! = 0): IntegrationPage!
+  integration(slug: String!): Integration
+  categories: [CategoryCount!]!
+  evidence(filter: EvidenceFilterInput = null, limit: Int! = 50, offset: Int! = 0): EvidencePage!
+  mcpServers(kind: String = null, q: String = null, category: String = null, limit: Int! = 100, offset: Int! = 0): McpServerPage!
+  runs(status: String = null, app: String = null, passName: String = null, limit: Int! = 50, offset: Int! = 0): RunPage!
+  run(id: Int!): Run
+  reviewQueue(limit: Int! = 200, field: String = null): [QueueItem!]!
+  reviewHistory(limit: Int! = 100, offset: Int! = 0): ReviewPage!
+}
+
+type QueueItem {
+  claim: Claim!
+  appSlug: String!
+  appName: String!
+}
+
+type Review {
+  id: Int!
+  action: String!
+  oldValue: JSON
+  newValue: JSON
+  reviewer: String!
+  note: String!
+  createdAt: DateTime!
+}
+
+enum ReviewActionKind {
+  APPROVE
+  EDIT
+  REJECT
+}
+
+input ReviewInput {
+  action: ReviewActionKind!
+  value: JSON = null
+  reviewer: String! = ""
+  note: String! = ""
+}
+
+type ReviewPage {
+  total: Int!
+  limit: Int!
+  offset: Int!
+  items: [ReviewRecord!]!
+}
+
+type ReviewRecord {
+  id: Int!
+  action: String!
+  oldValue: JSON
+  newValue: JSON
+  reviewer: String!
+  note: String!
+  createdAt: DateTime!
+  claimId: Int!
+  field: String!
+  appSlug: String!
+  appName: String!
+}
+
+type Run {
+  id: Int!
+  appSlug: String
+  appName: String
+  passName: String!
+  model: String!
+  status: String!
+  seconds: Float
+  error: String
+  promptVersion: String
+  startedAt: DateTime!
+  finishedAt: DateTime
+  eventCount: Int
+  sources: [String!]!
+  events(after: Int! = 0): [RunEvent!]!
+}
+
+type RunEvent {
+  seq: Int!
+  stage: String!
+  status: String!
+  message: String!
+  data: JSON
+  at: DateTime!
+}
+
+type RunPage {
+  total: Int!
+  limit: Int!
+  offset: Int!
+  items: [Run!]!
+}

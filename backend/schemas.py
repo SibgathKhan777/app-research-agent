@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Orm(BaseModel):
@@ -57,6 +57,16 @@ class AppList(BaseModel):
     items: list[AppSummary]
 
 
+class McpServerOut(Orm):
+    id: int
+    name: str
+    kind: str
+    namespace: str
+    repository: Optional[str] = None
+    endpoints: Optional[list[str]] = None
+    source: str
+
+
 class AppDetail(Orm):
     slug: str
     name: str
@@ -65,12 +75,22 @@ class AppDetail(Orm):
     docs_url: Optional[str] = None
     notes: str
     in_composio: Optional[bool] = None
+    domains: Optional[list[str]] = None
+    composio_toolkits: Optional[list[str]] = None
     claims: list[ClaimOut]
+    mcp_servers: list[McpServerOut] = []
 
 
 class ResearchRequest(BaseModel):
-    name: str
-    domain: str
+    name: str = Field(min_length=1, max_length=200)
+    domain: str = Field(min_length=3, max_length=300)
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, v: str) -> str:
+        from .security import normalize_domain
+
+        return normalize_domain(v)
 
 
 class RunOut(Orm):

@@ -35,3 +35,8 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 def get_session() -> Iterator[Session]:
     with SessionLocal() as s:
         yield s
+
+
+def get_session_factory():
+    """For handlers that outlive one session (the SSE stream opens a short session per poll)."""
+    return SessionLocal

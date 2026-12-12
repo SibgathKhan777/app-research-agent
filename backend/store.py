@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from research.schema import FIELDS
 from verification.confidence import threshold
 
-from .models import App, Claim, Evidence, Run
+from .models import App, Claim, Evidence, McpServer, Run
 
 
 def verification_status(flags: list[str]) -> str:
@@ -31,8 +31,26 @@ def get_or_create_app(s: Session, rec: dict) -> App:
     app.notes = rec.get("notes") or app.notes or ""
     if rec.get("in_composio") is not None:
         app.in_composio = rec["in_composio"]
+    if rec.get("domains"):
+        app.domains = list(rec["domains"])
+    if rec.get("composio_toolkits") is not None:
+        app.composio_toolkits = list(rec["composio_toolkits"])
     s.flush()
     return app
+
+
+def save_mcp(s: Session, app: App, mcp: dict | None) -> None:
+    """Replace the app's registry entries with a fresh lookup. None (registry not reached) keeps the old ones."""
+    if mcp is None:
+        return
+    s.execute(delete(McpServer).where(McpServer.app_id == app.id))
+    details = mcp.get("details") or {}
+    for kind, key in (("official", "registry_official"), ("community", "registry_community")):
+        for name in mcp.get(key) or []:
+            d = details.get(name) or {}
+            s.add(McpServer(app_id=app.id, name=name, kind=kind, namespace=name.split("/")[0],
+                            repository=d.get("repo") or None, endpoints=d.get("remotes") or None))
+    s.flush()
 
 
 def save_record(s: Session, rec: dict, pass_name: str | None = None, current: bool = True,
@@ -47,10 +65,12 @@ def save_record(s: Session, rec: dict, pass_name: str | None = None, current: bo
     run.sources = rec.get("sources", [])
     run.seconds = trace.get("seconds")
     run.prompt_version = rec.get("prompt_version")
-    run.params = {"temperature": 0, "review_threshold": threshold(), **(rec.get("verification") or {}),
+    run.params = {**(run.params or {}), "temperature": 0, "review_threshold": threshold(), **(rec.get("verification") or {}),
                   **({"fallback_from": rec["fallback_from"]} if rec.get("fallback_from") else {})}
     run.status, run.finished_at = "done", datetime.now(timezone.utc)
     s.flush()
+    if current and "mcp" in rec:
+        save_mcp(s, app, rec["mcp"])
     if current:
         s.execute(update(Claim).where(Claim.app_id == app.id).values(is_current=False))
     for f in FIELDS:

@@ -169,6 +169,8 @@ def llm_json(system: str, user: str, model: str) -> dict:
         return config.cache_put("llm", k, cli_json(system, user, name))
     from groq import Groq
 
+    if not config.GROQ_API_KEY:
+        raise RuntimeError(f"GROQ_API_KEY is not set, so {model} cannot be called (set it in .env, or use a cli: model)")
     client = Groq(api_key=config.GROQ_API_KEY)
     for attempt in range(8):
         try:
@@ -184,6 +186,9 @@ def llm_json(system: str, user: str, model: str) -> dict:
                 out["_usage"] = {"prompt": u.prompt_tokens, "completion": u.completion_tokens}
             return config.cache_put("llm", k, out)
         except Exception as e:
+            if getattr(e, "status_code", None) in (401, 403):
+                # a wrong or revoked key will not start working on retry; say so instead of waiting minutes
+                raise RuntimeError(f"{model} refused the request ({e.status_code}): check GROQ_API_KEY") from e
             msg = str(e)
             if "tokens per day" in msg or "(TPD)" in msg:
                 m = re.search(r"try again in ([^.]+?\.?\d*s)", msg)

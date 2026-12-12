@@ -3,9 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>App research dashboard</title>
+    <meta name="description" content="Research Intelligence: evidence-backed integration research for SaaS apps" />
+    <title>Research Intelligence</title>
+    <script>
+      // Set the theme before first paint so there is no flash of the wrong theme.
+      try {
+        var t = (JSON.parse(localStorage.getItem("ri.session") || "{}").state || {}).theme || "system";
+        if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

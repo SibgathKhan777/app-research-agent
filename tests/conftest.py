@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from backend import models  # noqa: F401
-from backend.db import Base, get_session, make_engine
+from backend.db import Base, get_session, get_session_factory, make_engine
 from backend.main import app
 from research.schema import FIELDS
 
@@ -44,6 +44,15 @@ def Session(engine, monkeypatch):
     return S
 
 
+@pytest.fixture(autouse=True)
+def _no_network_checks(monkeypatch):
+    # research-domain DNS check and the per-client rate limit are tested on their own (test_security.py)
+    monkeypatch.setenv("RESEARCH_SKIP_DNS_CHECK", "1")
+    monkeypatch.setenv("SSE_POLL_S", "0.01")
+    from backend.security import research_limiter
+    research_limiter.reset()
+
+
 @pytest.fixture()
 def client(Session):
     def override():
@@ -51,5 +60,6 @@ def client(Session):
             yield s
 
     app.dependency_overrides[get_session] = override
+    app.dependency_overrides[get_session_factory] = lambda: Session
     yield TestClient(app)
     app.dependency_overrides.clear()

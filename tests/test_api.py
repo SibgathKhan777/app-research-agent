@@ -73,7 +73,7 @@ def test_api_key_protects_writes(client, Session, monkeypatch):
 
 def _fake_research(monkeypatch, fn):
     mod = types.ModuleType("research.run")
-    mod.research_app = lambda app, verbose=False, return_pages=False: (fn(app, verbose), [])
+    mod.research_app = lambda app, verbose=False, return_pages=False, on_event=None: (fn(app, verbose), [])
     monkeypatch.setitem(sys.modules, "research.run", mod)
     monkeypatch.setattr("verification.engine.verify_record", lambda app, rec, pages, **kw: rec)
 

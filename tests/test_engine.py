@@ -72,7 +72,7 @@ def test_live_job_routes_low_confidence_to_review(client, Session, monkeypatch):
                    delivery={"evidence": [{"url": "https://linear.app/docs", "quote": "never appears on the page text"}]})
     pages = [{"url": "https://linear.app/docs", "text": "other text entirely", "official": True}]
     mod = types.ModuleType("research.run")
-    mod.research_app = lambda app, verbose=False, return_pages=False: (rec, pages)
+    mod.research_app = lambda app, verbose=False, return_pages=False, on_event=None: (rec, pages)
     monkeypatch.setitem(sys.modules, "research.run", mod)
     stub(monkeypatch, other=make_rec("linear"))
     monkeypatch.setenv("VERIFY_SECOND_MODEL", "1")

@@ -25,4 +25,4 @@ export const OPTIONS: Record<string, string[]> = {
 };
 
 export const BUILDABILITY = OPTIONS.buildability;
-export const pretty = (s: string) => s.replace(/_/g, " ");
+export { pretty } from "./format";

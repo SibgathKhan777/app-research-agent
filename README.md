@@ -4,6 +4,21 @@ An agent that researches an app's integration readiness (auth, self-serve vs gat
 
 It was run on 100 apps across 10 categories. The findings, the patterns, and an honest accuracy report are in the case study: **`docs/index.html`** (GitHub Pages). The data is in `docs/data/` (`results.json`, `results.csv`, `patterns.json`, `human_labels.csv`, `accuracy.json`).
 
+## Demo
+
+Screenshots of the web app (`frontend/`), taken from the running app against the stored results for the 100 apps. The "Read-only: research keys missing" tag is shown because the machine that took them had no search or LLM keys.
+
+![Overview: apps researched, claims waiting for review, buildability and MCP claims vs. the registry](docs/screenshots/overview.png)
+
+| | |
+|---|---|
+| ![Integrations table with server-side filters, sorting and compare](docs/screenshots/integrations.png) **Integrations**: every app with its current answers; filters and sorting run on the server and stay in the URL. | ![Stripe detail page with claims, confidence and verbatim quotes](docs/screenshots/integration-detail.png) **Integration detail**: each claim with its confidence, checks and the verbatim quote it rests on. |
+| ![Research workspace with the live pipeline graph for a run](docs/screenshots/workspace-run.png) **Research workspace**: a live run streamed over SSE, stage by stage. This run stopped at extraction because no LLM key was set, and the page says so. | ![Review queue with a low-confidence claim, its problems and approve/edit/reject](docs/screenshots/review-queue.png) **Review queue**: claims below the 0.75 threshold, with why each is in doubt. |
+| ![Evidence explorer listing quotes and the claim each supports](docs/screenshots/evidence.png) **Evidence explorer**: every quote the agent relied on and how verification judged it. | ![MCP explorer listing registry servers per app](docs/screenshots/mcp-explorer.png) **MCP explorer**: servers found in the public MCP registry; none were installed or run. |
+| ![Analytics: auth methods, access tiers and a heatmap](docs/screenshots/analytics.png) **Analytics**: distributions over the current claims, verification quality, runs and evaluation. | ![Overview in the dark theme](docs/screenshots/overview-dark.png) **Dark theme**: the same design tokens, checked for WCAG 2.1 AA contrast. |
+
+To retake them, start the API and `npm run dev`, then run `node scripts/screenshots.mjs` from `frontend/`.
+
 ## Results in brief
 
 - 37 apps are clean "build it today", 53 are buildable with friction, 10 are blocked. The most common blocker is a paid plan (30 apps).
@@ -68,10 +83,14 @@ uvicorn backend.main:app --reload   # interactive docs at /docs
 
 | endpoint | purpose |
 |---|---|
-| `GET /apps?q=&category=&buildability=&needs_review=` | search and filter apps |
-| `GET /apps/{slug}` | all current claims with evidence quotes and review history |
-| `POST /research` `{name, domain}` | start a live research run in the background; poll `GET /runs/{id}` |
-| `GET /review/queue`, `POST /claims/{id}/review` | list claims awaiting a human; approve, edit (validated against the schema) or reject |
+| `POST /research` `{name, domain}` | start a live run (rate-limited; the domain must resolve to a public address) |
+| `GET /runs/{id}/stream` | Server-Sent Events: every stage event as it is stored, resumable with `Last-Event-ID` |
+| `GET /runs/{id}/events`, `POST /runs/{id}/retry` | the stored event log; start a fresh run with the same inputs after a failure |
+| `GET /overview`, `/analytics`, `/metrics` | aggregates for the dashboard; accuracy against the hand-labelled sample |
+| `GET /integrations/export.csv` | the filtered catalogue as CSV |
+| `GET /config/status` | which keys and services are configured, as booleans only, never the values |
+| `POST /graphql` | the entity graph: integrations, claims, evidence, MCP servers, runs, reviews; review mutations |
+| `GET /apps`, `/apps/{slug}`, `/review/queue`, `POST /claims/{id}/review` | the original REST endpoints, unchanged |
 
 Each run keeps its own claims, so pass 1, the repaired pass and live re-runs can be compared. Set `API_KEY` on any public deployment: it guards the two write paths.
 
@@ -95,15 +114,35 @@ On the existing 100-app results this routes 106 of 1000 claims to review (66 of 
 
 LLM calls: values are normalised and validated against the schema (a value outside it becomes `unknown` with a `schema_invalid` flag, never stored), the extractor falls back through `FALLBACK_MODELS` when a model's quota is spent, and each run records the prompt hash, model, threshold and the verification log (`GET /runs/{id}`).
 
-## Dashboard (React + Tailwind)
+## Research Intelligence (the web app)
 
-`frontend/` is a Vite + React + TypeScript app over the API: search apps and filter by category, buildability or "needs review"; open an app to see every answer with its source quote and link, confidence score (hover for the per-signal breakdown and why it was capped), verification status and whether the quote was found on the page; work through the review queue (lowest confidence first) with approve, edit (a field-specific editor limited to allowed values) or reject; start research on a new app; and read the evaluation page. Reviews and research need the API key (Settings, stored in the browser only).
+`frontend/` is the operator console over the API: Overview, Research workspace, Integrations (with detail and side-by-side compare), MCP explorer, Research history, Evidence explorer, Analytics, Review queue and Settings. Light and dark themes come from one set of design tokens (`src/index.css`).
 
 ```bash
 cd frontend && npm install && cp .env.example .env   # VITE_API_URL points at the backend
-npm run dev        # http://localhost:5173 (backend: uvicorn backend.main:app, CORS_ORIGINS must include it)
-npm test && npm run build
+npm run dev                # http://localhost:5173; the backend's CORS_ORIGINS must include it
+npm run typecheck && npm test && npm run build
+npm run e2e                # Playwright: starts (or reuses) the API on local.db and the dev server
+npm run storybook          # component catalogue with a light/dark toggle and the a11y panel
 ```
+
+**What is live and what is not.** Every number on screen comes from the API; nothing is mocked in the app. The pipeline graph shows a stage as running, done, skipped or failed only when the backend stored that event. Imported batch runs have no stage events, and the graph says so instead of drawing a made-up timeline. The MCP explorer keeps four things apart: what the agent claimed, what the official registry lists, community listings, and installed or executed servers. The last is always 0, because this system discovers servers and never runs them.
+
+**REST or GraphQL.** GraphQL (Strawberry, `backend/graphql_api.py`) serves the entity graph, where one screen needs nested data in one request: an integration with its claims, evidence, reviews, MCP servers and runs. It also serves the review mutations, so the client can update the cache from what the mutation returns. REST stays for everything that is not a graph: starting and retrying runs, the SSE stream (GraphQL subscriptions would add a WebSocket server for no gain), aggregates that are a single computed document, and the CSV export. Both call `backend/service.py`, so filtering, sorting and review rules exist once. The client uses TanStack Query for both, with plain typed documents from GraphQL Codegen, rather than Apollo, so there is one cache and one set of invalidation rules.
+
+**Security.** Composio, Tavily and LLM keys are read only by the backend. `/config/status` returns booleans, and a Playwright test checks that no API response carries anything shaped like a key. The write endpoints take `X-API-Key` (compared in constant time). The browser stores that key only if the user enters it in Settings. Live research is rate-limited per client (`RESEARCH_RATE_LIMIT` per `RESEARCH_RATE_WINDOW_S`). A domain that resolves to a private, loopback or link-local address is refused before any fetch, and quote links render only for `http(s)` URLs, with `rel="noopener noreferrer nofollow"`. API errors never echo stack traces. Migration `0003` only adds tables and columns, so it is safe on a populated database.
+
+**Measured, not claimed** (as of this change):
+
+| what | result |
+|---|---|
+| backend tests (`pytest`) | 102 pass |
+| frontend unit and component tests (`vitest`, jsdom, with axe on rendered pages) | 31 pass |
+| end-to-end (`playwright`, real API on the imported catalogue) | 24 pass: all 9 pages in light and dark with no axe WCAG 2.1 AA violations, plus flows |
+| table virtualization | 5,000 rows render fewer than 100 row elements (unit test) |
+| initial JS, gzip | 157 kB entry; pages load on demand (1-6 kB each). React Flow (86 kB) loads only with the workspace and Recharts (114 kB) after the overview paints |
+
+Known limits: live runs execute inside the API process, so a restart ends them. On startup the API marks them failed with that reason (turn this off with `RECOVER_ORPHAN_RUNS=0` when running several workers). The in-memory rate limiter is per process. Without search keys, discovery falls back to probing the vendor's well-known pages. Without an extraction key, a run stops at extraction and says why.
 
 ## Evaluation
 

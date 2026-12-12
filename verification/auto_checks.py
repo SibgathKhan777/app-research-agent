@@ -175,6 +175,7 @@ def mcp_lookup(app: dict) -> dict:
     generic = {"google", "meta", "microsoft", "amazon", "zoho", "ads", "business", "api", "app", "the", "cli", "ai"}
     product_tokens = [t for t in app["id"].split("-") if t not in generic and len(t) >= 3]
     official, community = [], []
+    details: dict[str, dict] = {}
     vendor_domains = [d for d in domains if not d.startswith("github.com")]
     # broad terms ("github", "sentry") overflow the result pages, so also query the vendor's namespaces
     terms = sorted(stems) + [".".join(reversed(d.split("."))) for d in vendor_domains] \
@@ -205,7 +206,12 @@ def mcp_lookup(app: dict) -> dict:
                 official.append(e["name"])
             elif related:
                 community.append(e["name"])
-    return {"registry_official": sorted(set(official)), "registry_community": sorted(set(community))[:15]}
+            else:
+                continue
+            details[e["name"]] = {"repo": e["repo"], "remotes": e["remotes"]}
+    official, community = sorted(set(official)), sorted(set(community))[:15]
+    return {"registry_official": official, "registry_community": community,
+            "details": {n: details[n] for n in official + community if n in details}}
 
 
 def check_mcp(r: dict, m: dict, out: list):

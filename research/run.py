@@ -10,16 +10,25 @@ from concurrent.futures import ThreadPoolExecutor
 from . import config
 from .discover import discover
 from .extract import QuotaExhausted, extract
+from .schema import FIELDS
 
 
-def research_app(app: dict, model: str | None = None, verbose: bool = True, return_pages: bool = False):
+def research_app(app: dict, model: str | None = None, verbose: bool = True, return_pages: bool = False,
+                 on_event=None):
+    """Discover + extract one app. `on_event(stage, status, message, **data)` receives stage progress."""
+    emit = on_event or (lambda *a, **k: None)
     t0 = time.time()
     model = model or config.model_for(app["n"])
-    pages = discover(app)
+    pages = discover(app, on_event=emit)
     # keep the exact texts the agent read, so grounding checks and human review see the same thing
     (config.DATA / "pages").mkdir(exist_ok=True)
     (config.DATA / "pages" / f"{app['id']}.json").write_text(json.dumps(pages, ensure_ascii=False))
+    emit("extraction", "started", f"{len(pages)} page(s) -> {model}", model=model, pages=len(pages))
     rec = extract(app, pages, model=model)
+    answered = [f for f in FIELDS if rec[f]["value"] not in ("unknown", None, [], "")]
+    emit("extraction", "completed", f"{len(answered)} of {len(FIELDS)} fields answered with a quote",
+         model=rec.get("extract_model"), answered=answered, usage=rec.get("usage"),
+         fallback_from=rec.get("fallback_from"))
     rec["_trace"] = {
         "seconds": round(time.time() - t0, 1),
         "pages": [{"url": p["url"], "official": p["official"], "found_by": p["found_by"], "chars": len(p["text"])} for p in pages],

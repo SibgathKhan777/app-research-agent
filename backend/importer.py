@@ -19,13 +19,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load(path: Path, pass_name: str, current: bool, session, ctx: Context) -> int:
-    # in_composio comes from Composio's toolkit catalogue and lives only in the merged results.json
-    in_composio = {r["id"]: r.get("in_composio") for r in json.loads((ROOT / "data/results.json").read_text())}
+    # in_composio and the toolkit list come from Composio's catalogue and live only in the merged results.json
+    merged = {r["id"]: r for r in json.loads((ROOT / "data/results.json").read_text())}
     n = 0
     for line in path.read_text().splitlines():
         if line.strip():
             rec = json.loads(line)
-            rec["in_composio"] = in_composio.get(rec["id"])
+            m = merged.get(rec["id"], {})
+            rec["in_composio"] = m.get("in_composio")
+            rec["composio_toolkits"] = m.get("composio_toolkits")
+            rec["domains"] = ctx.domains.get(rec["id"]) or []
+            if current:  # registry lookup recorded by verification/auto_checks.py (names only, no repo/remotes)
+                rec["mcp"] = ctx.checks.get(rec["id"], {}).get("mcp")
             for f, ok in _grounded(rec, ctx).items():
                 rec[f]["grounded"] = ok
             save_record(session, rec, pass_name=pass_name, current=current, scores=score_imported(rec, ctx))

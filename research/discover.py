@@ -76,12 +76,17 @@ PROBE_PATHS = ["", "/developers", "/developer", "/api", "/docs", "/pricing", "/l
 
 
 def _search(q: str, state: dict, **kw) -> list[dict]:
-    """Search, but a spent search quota degrades the app to direct probing instead of failing it."""
+    """Search, but a spent search quota or missing search keys degrade the app to direct probing
+    instead of failing it."""
+    if state.get("search_down"):
+        return []
     try:
         return ct.search(q, **kw)
     except Exception as e:
-        if "usage limit" in str(e).lower() or "exceeds" in str(e).lower():
+        msg = str(e).lower()
+        if "usage limit" in msg or "exceeds" in msg or "is not set" in msg:
             state["search_down"] = True
+            state["search_error"] = str(e)
             return []
         raise
 
@@ -103,18 +108,26 @@ def probe(app: dict, seen: set) -> list[dict]:
     return out
 
 
-def discover(app: dict) -> list[dict]:
+def _noop(*_a, **_k):
+    return None
+
+
+def discover(app: dict, on_event=None) -> list[dict]:
     """Returns pages [{url, official, text, found_by}] for an app.
 
     Pages are chosen by question coverage, not length: each research question
     (overview, docs, auth, access, mcp) keeps its own top results, so one long
     reference page can't crowd out the auth guide or the pricing page.
     """
+    emit = on_event or _noop
+    stage_of = {"overview": "discovery", "docs": "docs_search", "auth": "auth_research",
+                "access": "access_research", "mcp": "mcp_discovery"}
     domains = app.get("domains", [])
     state = {"search_down": False}
     seen: set[str] = set()
     chosen: list[dict] = []
 
+    emit("discovery", "started", f"finding pages for {app['name']}", domains=domains)
     hint = app["hint"]
     if "." in hint.split("/")[0]:
         url = "https://" + hint
@@ -122,9 +135,19 @@ def discover(app: dict) -> list[dict]:
         seen.add(canon(url))
         if len(text) > 200:
             chosen.append({"url": url, "official": True, "found_by": "hint", "text": text})
+        emit("discovery", "info", f"homepage {url}: {len(text)} characters read", url=url, chars=len(text))
 
     for qkey, tpl in QUERIES.items():
         q = tpl.format(name=app["name"])
+        stage = stage_of[qkey]
+        if state["search_down"]:
+            if stage != "discovery":
+                emit(stage, "skipped", "search unavailable; covered by probing official pages instead",
+                     reason=state.get("search_error", "search quota spent"))
+            continue
+        if stage != "discovery":
+            emit(stage, "started", q, query=q)
+        before = len(chosen)
         # official-domain search first, open web second (catches community MCPs, partner pages)
         results = []
         if domains:
@@ -146,8 +169,23 @@ def discover(app: dict) -> list[dict]:
                 continue
             chosen.append({"url": url, "official": off, "found_by": qkey, "text": text})
             kept += 1
+        got = [{"url": p["url"], "official": p["official"], "chars": len(p["text"])} for p in chosen[before:]]
+        if state["search_down"]:
+            if stage != "discovery":
+                emit(stage, "skipped", "search unavailable; covered by probing official pages instead",
+                     reason=state.get("search_error", ""))
+        elif stage == "discovery":
+            emit("discovery", "info", f"overview search kept {len(got)} page(s)", query=q, pages=got)
+        else:
+            emit(stage, "completed", f"kept {len(got)} page(s) of {len(results)} result(s)", query=q,
+                 pages=got, results=len(results))
     if state["search_down"]:
+        emit("discovery", "info", "search unavailable, probing well-known official paths",
+             reason=state.get("search_error", ""))
         chosen += probe(app, seen)
+    emit("discovery", "completed", f"{len(chosen)} page(s) selected",
+         pages=[{"url": p["url"], "official": p["official"], "found_by": p["found_by"], "chars": len(p["text"])}
+                for p in chosen])
     return chosen
 
 

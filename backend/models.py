@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,6 +19,26 @@ Json = JSON().with_variant(JSONB(), "postgresql")
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """A timestamp that always comes back timezone-aware (UTC).
+
+    PostgreSQL keeps the zone; SQLite drops it and returns naive values, which clients then read as
+    local time. Same column type in the schema, so no migration is involved.
+    """
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class App(Base):
@@ -31,10 +52,14 @@ class App(Base):
     docs_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     in_composio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    domains: Mapped[list | None] = mapped_column(Json, nullable=True)  # official domains: decides official vs community evidence
+    composio_toolkits: Mapped[list | None] = mapped_column(Json, nullable=True)  # catalogue snapshot, not live
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
     runs: Mapped[list["Run"]] = relationship(back_populates="app", cascade="all, delete-orphan")
     claims: Mapped[list["Claim"]] = relationship(back_populates="app", cascade="all, delete-orphan")
+    mcp_servers: Mapped[list["McpServer"]] = relationship(back_populates="app", cascade="all, delete-orphan",
+                                                          order_by="McpServer.name")
 
 
 class Run(Base):
@@ -49,11 +74,53 @@ class Run(Base):
     sources: Mapped[list] = mapped_column(Json, default=list)  # every URL the agent read
     prompt_version: Mapped[str | None] = mapped_column(String(20), nullable=True)  # hash of the extraction prompt
     params: Mapped[dict | None] = mapped_column(Json, nullable=True)  # run settings + verification log
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     app: Mapped[App] = relationship(back_populates="runs")
     claims: Mapped[list["Claim"]] = relationship(back_populates="run", cascade="all, delete-orphan")
+    events: Mapped[list["RunEvent"]] = relationship(back_populates="run", cascade="all, delete-orphan",
+                                                    order_by="RunEvent.seq")
+
+
+class RunEvent(Base):
+    """One thing the pipeline did during a live run, written as it happens (see backend/events.py).
+
+    Imported batch runs have none: their stage timings were never recorded, and none are invented.
+    """
+    __tablename__ = "run_events"
+    __table_args__ = (UniqueConstraint("run_id", "seq", name="uq_run_event_seq"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    stage: Mapped[str] = mapped_column(String(40), index=True)
+    status: Mapped[str] = mapped_column(String(20))  # started | completed | failed | skipped | info
+    message: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict | None] = mapped_column(Json, nullable=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+    run: Mapped[Run] = relationship(back_populates="events")
+
+
+class McpServer(Base):
+    """An MCP server found in the official MCP registry for an app.
+
+    kind is how the registry entry relates to the vendor (its namespace, host or GitHub org), not whether
+    the server works: nothing here installs, connects to or executes it.
+    """
+    __tablename__ = "mcp_servers"
+    __table_args__ = (UniqueConstraint("app_id", "name", name="uq_mcp_app_name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id"), index=True)
+    name: Mapped[str] = mapped_column(String(300))  # registry name, e.g. com.notion/mcp
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # official | community
+    namespace: Mapped[str] = mapped_column(String(200), default="")
+    repository: Mapped[str | None] = mapped_column(Text, nullable=True)
+    endpoints: Mapped[list | None] = mapped_column(Json, nullable=True)  # remote URLs the registry lists
+    source: Mapped[str] = mapped_column(String(60), default="mcp_registry")
+    discovered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+    app: Mapped[App] = relationship(back_populates="mcp_servers")
 
 
 class Claim(Base):
@@ -100,6 +167,6 @@ class ReviewAction(Base):
     new_value: Mapped[object] = mapped_column(Json, nullable=True)
     reviewer: Mapped[str] = mapped_column(String(120), default="")
     note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
     claim: Mapped[Claim] = relationship(back_populates="reviews")
