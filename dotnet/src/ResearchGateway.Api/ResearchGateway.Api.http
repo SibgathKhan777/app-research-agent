@@ -1,0 +1,45 @@
+# Requests for the REST Client / Rider / Visual Studio .http runner.
+@gateway = http://localhost:5190
+
+### Register (admin@example.com is an admin in Development)
+POST {{gateway}}/api/auth/register
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "change-me-please", "displayName": "Admin" }
+
+### Login
+# @name login
+POST {{gateway}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "change-me-please" }
+
+###
+@token = {{login.response.body.token}}
+
+### Start a research job
+# @name job
+POST {{gateway}}/api/research/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Linear", "domain": "linear.app" }
+
+### Job status
+GET {{gateway}}/api/research/jobs/{{job.response.body.id}}
+Authorization: Bearer {{token}}
+
+### Stage events so far
+GET {{gateway}}/api/research/jobs/{{job.response.body.id}}/events?after=0
+Authorization: Bearer {{token}}
+
+### History
+GET {{gateway}}/api/research/jobs?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Stats (scope=all is admin-only)
+GET {{gateway}}/api/research/stats?scope=all
+Authorization: Bearer {{token}}
+
+### Is the research engine reachable?
+GET {{gateway}}/health/ready

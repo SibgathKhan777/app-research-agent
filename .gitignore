@@ -14,3 +14,9 @@ data/pilot_v0.jsonl
 data/pass1.jsonl
 data/custom_*.jsonl
 local.db
+
+# .NET gateway (dotnet/)
+dotnet/**/bin/
+dotnet/**/obj/
+dotnet/**/TestResults/
+dotnet/**/gateway.db*

@@ -94,6 +94,60 @@ uvicorn backend.main:app --reload   # interactive docs at /docs
 
 Each run keeps its own claims, so pass 1, the repaired pass and live re-runs can be compared. Set `API_KEY` on any public deployment: it guards the two write paths.
 
+## Gateway (.NET: ASP.NET Core Web API + SignalR)
+
+`dotnet/` is an ASP.NET Core 10 service in front of the FastAPI engine. It adds what the engine leaves out: user accounts with JWT sign-in and roles, a per-user job queue with history and status, and live progress pushed over SignalR. It does not research anything itself: each job is sent to the engine's `POST /research`, and the gateway follows that run's `/runs/{id}/stream`, stores each stage event in its own SQLite database, and relays it to the browser.
+
+```
+browser ──REST + JWT──▶ gateway (dotnet/) ──POST /research, SSE /runs/{id}/stream──▶ FastAPI engine (backend/)
+   ▲                         │  users, jobs, relayed events: gateway.db (SQLite)          claims, evidence: Postgres
+   └──── SignalR /hubs/research ◀┘
+```
+
+```bash
+# 1. the engine, as above (uvicorn backend.main:app), with API_KEY set
+# 2. the gateway
+cd dotnet
+export Jwt__SigningKey="$(openssl rand -base64 48)"     # required outside Development
+export Engine__BaseUrl=http://localhost:8000 Engine__ApiKey=<the engine's API_KEY>
+export Auth__AdminEmails__0=you@example.com              # this account gets the Admin role when it registers
+dotnet run --project src/ResearchGateway.Api             # http://localhost:5190, OpenAPI at /openapi/v1.json (Development)
+dotnet test                                              # 45 tests
+```
+
+`src/ResearchGateway.Api/ResearchGateway.Api.http` has a request for every endpoint.
+
+| endpoint | purpose |
+|---|---|
+| `POST /api/auth/register`, `POST /api/auth/login` | create an account or sign in; returns a bearer token (rate-limited per IP) |
+| `GET /api/auth/me` | the signed-in account |
+| `POST /api/research/jobs` `{name, domain}` | queue a job; `202` with the job. The domain is normalised and checked as the engine does it |
+| `GET /api/research/jobs` | history, newest first: `status`, `q`, `from`, `to`, `page`, `pageSize`; `scope=all` for admins |
+| `GET /api/research/jobs/{id}` | status, current stage, percent, engine run id, error, timings |
+| `GET /api/research/jobs/{id}/events?after=N` | the stored stage events |
+| `POST /api/research/jobs/{id}/cancel`, `/retry` | cancel a queued job; start a new job from a failed or cancelled one |
+| `GET /api/research/stats`, `/api/research/stages` | counts by status and average duration; the pipeline stages in order |
+| `GET /api/admin/users`, `PUT /api/admin/users/{id}/role` | account administration (Admin only) |
+| `GET /health`, `/health/ready` | the gateway is up; the gateway can reach the engine |
+
+**Live updates.** Connect to `/hubs/research` with the token (`?access_token=` from a browser). Each message goes to one audience, so no client receives the same message twice:
+
+| message | sent to | when |
+|---|---|---|
+| `JobProgress` | connections that called `SubscribeToJob(jobId)` (owner or admin) | every stage event, and every status change of that job |
+| `JobStatusChanged` | every connection of the job's owner | any status change: Queued, Submitting, Running, Completed, Failed, Cancelled |
+| `ResearchCompleted` | every connection of the job's owner | the run finished, done or failed, with the reason and duration |
+
+`SubscribeToJob` returns the job as it is now, including `lastEventSeq`; read `GET .../events?after=0` for what came before and apply live events with a higher `seq`.
+
+**What the status and percent mean.** Percent is the share of the 14 pipeline stages the engine reported as completed, skipped or failed, capped at 99 until the run is done; nothing is estimated. A job can be cancelled only while it is queued in the gateway, because the engine has no cancel: once a run is accepted it runs to the end. If the event stream drops, the gateway reconnects after the last stored event (duplicates are refused by a unique index); after `Engine:MaxReconnects` attempts with nothing new it marks the job failed and says the engine run may still be going. On restart it follows running jobs again from their last event; a job caught mid-submit is marked failed, since whether the engine started it is unknown.
+
+**Security.** Passwords are hashed with ASP.NET Core Identity's PBKDF2 hasher; an unknown email costs the same time as a wrong password. Tokens are HMAC-SHA256 with issuer, audience and lifetime checked; the gateway refuses to start without a signing key of at least 32 bytes, and only `appsettings.Development.json` has one. Every endpoint needs a token unless it is marked public. Users see only their own jobs; another user's job answers 404, not 403. The engine key stays on the server. A role change applies from the user's next token.
+
+**Measured** (as of this change): 45 tests pass (`dotnet test`: auth, authorization, the full job flow over SignalR, stream drop and resume, restart recovery, cancel and retry, engine error mapping, the SSE parser against the engine's framing). Run against the real engine with no extraction key, a Linear job relayed all 11 stage events the engine stored and ended Failed with the engine's own reason.
+
+Known limits: the gateway's job queue is in-process and its database is SQLite, so it runs as one instance (several would need a shared database and a SignalR backplane such as Redis). The engine rate-limits live runs per client address, and every gateway user shares the gateway's address, so raise `RESEARCH_RATE_LIMIT` on the engine to match `Jobs:CreateLimitPerWindow`. The schema is created on first start (`EnsureCreated`), not migrated. The `frontend/` app still talks to the engine directly; pointing it at the gateway is not part of this change.
+
 ## Reliability: confidence, routing, review
 
 `POST /research` runs the full chain: **extract -> check (grounding, consistency rules, support, MCP registry) -> repair flagged fields once -> second-model cross-check -> score -> route** (`verification/engine.py`).
